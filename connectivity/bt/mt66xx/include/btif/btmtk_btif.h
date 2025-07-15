@@ -13,6 +13,7 @@
 #include <linux/workqueue.h>
 #include <linux/pm_qos.h>
 #include <linux/version.h>
+#include <uapi/linux/sched/types.h>
 
 #include "conninfra.h"
 #include "conn_power_throttling.h"
@@ -205,12 +206,6 @@ struct bt_dump_queue {
 #define BT_BTIF_DUMP_LOG		0x04
 #define BT_BTIF_DUMP_DMA		0x08
 #define BT_BTIF_DUMP_ALL		0x0F
-
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0))
-struct sched_param {
-	int sched_priority;
-};
-#endif
 
 struct bt_dbg_st {
 	bool rt_thd_enable;

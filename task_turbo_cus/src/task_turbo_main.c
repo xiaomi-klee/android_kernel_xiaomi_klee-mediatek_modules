@@ -9,8 +9,6 @@
 
 #line __LINE__ "vendor/mediatek/kernel_modules/task_turbo_int/src/task_turbo_main.c"
 
-static void __exit task_turbo_v_exit(void) {}
-
 static int __init task_turbo_v_init(void)
 {
 	init_task_turbo_hook();
@@ -18,8 +16,8 @@ static int __init task_turbo_v_init(void)
 	return 0;
 }
 
+/* The task turbo driver retains the companion callbacks for its lifetime. */
 module_init(task_turbo_v_init);
-module_exit(task_turbo_v_exit);
 
 MODULE_LICENSE("Proprietary");
 MODULE_DESCRIPTION("MediaTek task_turbo_v");

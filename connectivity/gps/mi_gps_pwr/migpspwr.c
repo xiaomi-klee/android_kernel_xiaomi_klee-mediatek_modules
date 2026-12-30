@@ -13,6 +13,7 @@
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
@@ -27,40 +28,43 @@
 /* GPS driver num */
 #define DRV_TYPE_GPS 2
 /* GPS lowbattery level */
-enum conn_pwr_low_battery_level battery_level;
 #define PERMISSION_MSK (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH) /*664*/
 /******************************************************************************/
 
 static int major;
 static struct class *cls;
-struct device *mydev;
-static char sysfs_buff[10] = "0";
+static struct device *mydev;
+static DEFINE_MUTEX(gps_pwr_lock);
+static int gps_pwr_request;
 
 // cat命令时,将会调用该函数
 static ssize_t show_sys_device(struct device *dev,
                                struct device_attribute *attr,
                                char *buf) {
-  pr_info("mi_gps_pwr show\n");
-  return sprintf(buf, "%s\n", sysfs_buff);
+	return sysfs_emit(buf, "%d\n", READ_ONCE(gps_pwr_request));
 }
 
 // echo命令时,将会调用该函数
 static ssize_t store_sys_device(struct device *dev,
                                 struct device_attribute *attr, const char *buf,
                                 size_t count) {
-  pr_info("mi_gps_pwr store\n");
-  if (1 == simple_strtol(buf, NULL, 10)) {
-    battery_level = CONN_PWR_THR_LV_4;
-  } else {
-    battery_level = CONN_PWR_THR_LV_0;
-  }
-  // battery_level = *(enum conn_pwr_low_battery_level *)buf;
-  pr_info("battery_level:%d", battery_level);
-  if (conn_pwr_set_customer_level(CONN_PWR_DRV_GPS, battery_level) < 0) {
-    pr_info("mi_gps_pwr set failed\n");
-  }
-  sprintf(sysfs_buff, "%s", buf);
-  return count;
+	enum conn_pwr_low_battery_level level;
+	int request, ret;
+
+	ret = kstrtoint(buf, 10, &request);
+	if (ret)
+		return ret;
+
+	level = request == 1 ? CONN_PWR_THR_LV_4 : CONN_PWR_THR_LV_0;
+	mutex_lock(&gps_pwr_lock);
+	ret = conn_pwr_set_customer_level(CONN_PWR_DRV_GPS, level);
+	if (ret >= 0)
+		WRITE_ONCE(gps_pwr_request, request);
+	mutex_unlock(&gps_pwr_lock);
+
+	if (ret < 0)
+		return ret;
+	return count;
 }
 
 //定义sys_device_file的设备属性文件
@@ -75,27 +79,43 @@ static const struct attribute_group sys_device_attr_group = {
     .attrs = sys_device_attributes,
 };
 
-struct file_operations file_ops = {
+static const struct file_operations file_ops = {
     .owner = THIS_MODULE,
 };
 
 static int gps_pwr_init(void)
 {
-  major = register_chrdev(0, "mi_gps_pwr", &file_ops);
+	int ret;
+
+	major = register_chrdev(0, "mi_gps_pwr", &file_ops);
+	if (major < 0)
+		return major;
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,4,0))
-  cls = class_create("mi_gps_pwr");
+	cls = class_create("mi_gps_pwr");
 #else
-  cls = class_create(THIS_MODULE, "mi_gps_pwr");
+	cls = class_create(THIS_MODULE, "mi_gps_pwr");
 #endif
-  mydev = device_create(cls, 0, MKDEV(major, 0), NULL,
-                        "mi_gps_pwr"); //创建mi_gps_pwr设备
-  if (sysfs_create_group(&(mydev->kobj), &sys_device_attr_group)) {
-    //在mi_gps_pwr设备目录下创建sys_device_file属性文件
-    pr_info("mi_gps_pwr failed\n");
-    return -1;
-  }
-  pr_info("mi_gps_pwr init done!\n");
-  return 0;
+	if (IS_ERR(cls)) {
+		ret = PTR_ERR(cls);
+		goto unregister;
+	}
+
+	mydev = device_create(cls, NULL, MKDEV(major, 0), NULL, "mi_gps_pwr");
+	if (IS_ERR(mydev)) {
+		ret = PTR_ERR(mydev);
+		goto destroy_class;
+	}
+
+	ret = sysfs_create_group(&mydev->kobj, &sys_device_attr_group);
+	if (!ret)
+		return 0;
+
+	device_destroy(cls, MKDEV(major, 0));
+destroy_class:
+	class_destroy(cls);
+unregister:
+	unregister_chrdev(major, "mi_gps_pwr");
+	return ret;
 }
 
 static void gps_pwr_exit(void)

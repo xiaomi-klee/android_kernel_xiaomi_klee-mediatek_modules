@@ -37,8 +37,6 @@
 
 #line __LINE__ "vendor/mediatek/kernel_modules/sched_int/src/mtk_em/mtk_em_main.c"
 
-static void __exit mtk_em_exit(void) {}
-
 static int __init mtk_em_init(void)
 {
 	int dpt_init_done = 0;
@@ -78,8 +76,8 @@ static int __init mtk_em_init(void)
 	return 0;
 }
 
+/* The scheduler retains the energy-model callback pointers. */
 module_init(mtk_em_init);
-module_exit(mtk_em_exit);
 
 MODULE_LICENSE("Proprietary");
 MODULE_DESCRIPTION("MediaTek mtk_em");

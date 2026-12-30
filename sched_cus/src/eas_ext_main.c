@@ -38,8 +38,6 @@
 
 #line __LINE__ "vendor/mediatek/kernel_modules/sched_int/src/eas_ext_main.c"
 
-static void __exit eas_ext_exit(void) {}
-
 static int __init eas_ext_init(void)
 {
 	pr_info("%s %d: eas_ext_init", __func__, __LINE__);
@@ -50,7 +48,11 @@ static int __init eas_ext_init(void)
 }
 
 module_init(eas_ext_init);
+/* The scheduler retains the group-aware callback pointers. */
+#if !IS_ENABLED(CONFIG_MTK_SCHED_GROUP_AWARE)
+static void __exit eas_ext_exit(void) {}
 module_exit(eas_ext_exit);
+#endif
 
 MODULE_LICENSE("Proprietary");
 MODULE_DESCRIPTION("MediaTek eas_ext");

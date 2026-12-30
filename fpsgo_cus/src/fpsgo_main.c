@@ -36,8 +36,6 @@
 #include <linux/module.h>
 #include "fpsgo_ko.h"
 
-static void __exit fpsgo_exit(void) {}
-
 static int __init fpsgo_init(void)
 {
 #if IS_ENABLED(CONFIG_MTK_FPSGO_V3)
@@ -61,7 +59,11 @@ static int __init fpsgo_init(void)
 }
 
 module_init(fpsgo_init);
+/* The FPSGO provider retains the callback pointers from the shipped object. */
+#if !IS_ENABLED(CONFIG_MTK_FPSGO_V3)
+static void __exit fpsgo_exit(void) {}
 module_exit(fpsgo_exit);
+#endif
 
 MODULE_LICENSE("Proprietary");
 MODULE_DESCRIPTION("MediaTek FPSGO");
